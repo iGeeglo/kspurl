@@ -1,9 +1,11 @@
 """
-快手商品短视频链接解析工具 v2.0 (Online)
+快手商品短视频链接解析工具 v3.0 (Online)
 ---------------------------------------------
-支持两种链接格式：
+解析方案：移动端页面 SSR 数据提取
+
+支持链接格式：
 1. 分享文本（含 v.kuaishou.com / vmlink.com 短链）
-2. 小程序链接（#小程序://快手短视频/<base64>）
+2. 小程序链接（#小程序://快手短视频/<code>）
 
 云端部署版：支持环境变量配置、CORS、频率限制、健康检查
 """
@@ -22,33 +24,27 @@ app = Flask(__name__)
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s [%(levelname)s] %(message)s',
-    handlers=[logging.StreamHandler()]  # stdout
+    handlers=[logging.StreamHandler()]
 )
 logger = logging.getLogger(__name__)
 
-VERSION = '2.0.0'
+VERSION = '3.0.0'
 
 # ========================= 配置 =========================
-HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+MOBILE_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-    'Referer': 'https://www.kuaishou.com/',
+    'Accept-Language': 'zh-CN,zh;q=0.9',
 }
 TIMEOUT = 15
 
-# GraphQL API 端点（快手 Web 端）
-GRAPHQL_URLS = [
-    'https://www.kuaishou.com/graphql',
-    'https://c.kuaishou.com/graphql',
-]
-
 # photoId 提取正则
 PHOTO_ID_PATTERNS = [
-    re.compile(r'photoId=(\d+)'),
-    re.compile(r'photo/([\w]+)'),
-    re.compile(r'/short-video/([\w\-]+)'),
-    re.compile(r'objectId=([\w\-]+)'),
+    re.compile(r'photoId=(\w+)'),
+    re.compile(r'/short-video/(\w+)'),
+    re.compile(r'/fw/photo/(\w+)'),
+    re.compile(r'photo/(\w+)'),
+    re.compile(r'objectId=(\w+)'),
 ]
 
 # ========================= CORS 支持 =========================
@@ -65,7 +61,7 @@ class RateLimiter:
     def __init__(self, max_requests=30, window_seconds=60):
         self.max_requests = max_requests
         self.window = window_seconds
-        self.requests = {}  # ip -> [timestamps]
+        self.requests = {}
         self.lock = threading.Lock()
 
     def is_allowed(self, ip):
@@ -73,7 +69,6 @@ class RateLimiter:
         with self.lock:
             if ip not in self.requests:
                 self.requests[ip] = []
-            # 清理过期记录
             self.requests[ip] = [t for t in self.requests[ip] if now - t < self.window]
             if len(self.requests[ip]) >= self.max_requests:
                 return False
@@ -81,7 +76,6 @@ class RateLimiter:
             return True
 
     def cleanup(self):
-        """定期清理过期数据"""
         while True:
             time.sleep(300)
             now = time.time()
@@ -92,19 +86,15 @@ class RateLimiter:
                     del self.requests[ip]
 
 rate_limiter = RateLimiter(max_requests=30, window_seconds=60)
-# 启动清理线程
 cleanup_thread = threading.Thread(target=rate_limiter.cleanup, daemon=True)
 cleanup_thread.start()
 
 
 # ========================= 工具函数 =========================
 def _session():
+    """创建移动端请求会话"""
     s = req.Session()
-    s.headers.update(HEADERS)
-    try:
-        s.get('https://www.kuaishou.com/', timeout=8)
-    except Exception as e:
-        logger.warning('init cookie failed: %s', e)
+    s.headers.update(MOBILE_HEADERS)
     return s
 
 
@@ -113,8 +103,9 @@ def extract_short_link(text):
     patterns = [
         r'https?://v\.kuaishou\.com/[\w\-]+',
         r'https?://vmlink\.com/[\w\-]+',
-        r'https?://kuaishou\.com/[\w\-/]+',
-        r'https?://www\.iesdouyin\.com/[\w\-/]+',
+        r'https?://www\.kuaishou\.com/short-video/[\w\-]+',
+        r'https?://v\.chenzhongtech\.com/fw/photo/[\w\-]+',
+        r'https?://[\w\-]*\.kuaishou\.com/[\w\-/]+',
     ]
     for p in patterns:
         m = re.search(p, text)
@@ -143,11 +134,11 @@ def decode_base64_link(code):
         return None
 
 
-def resolve_short_link(session, short_url, max_hops=6):
+def resolve_short_link(session, short_url, max_hops=8):
     """跟踪短链重定向，获取最终落地 URL，并从 URL 中提取 photoId"""
     url = short_url
     visited = set()
-    for _ in range(max_hops):
+    for hop in range(max_hops):
         if url in visited:
             break
         visited.add(url)
@@ -157,13 +148,14 @@ def resolve_short_link(session, short_url, max_hops=6):
             try:
                 resp = session.get(url, allow_redirects=False, timeout=TIMEOUT, stream=True)
             except Exception as e:
-                logger.warning('resolve failed at %s: %s', url, e)
+                logger.warning('resolve failed at hop %d %s: %s', hop, url, e)
                 return url, None
         if resp.status_code in (301, 302, 303, 307, 308):
             loc = resp.headers.get('Location')
             if not loc:
                 break
             url = loc if loc.startswith('http') else req.compat.urljoin(url, loc)
+            logger.info('redirect hop %d -> %s', hop, url[:120])
         else:
             break
     photo_id = None
@@ -175,94 +167,133 @@ def resolve_short_link(session, short_url, max_hops=6):
     return url, photo_id
 
 
+def _extract_video_data_from_html(html_text):
+    """从移动端页面 HTML 中提取视频数据 JSON 块"""
+    # 查找包含 caption 的 JSON 数据块
+    caption_idx = html_text.find('"caption"')
+    if caption_idx < 0:
+        logger.warning('caption field not found in HTML')
+        return None
+
+    # 向前查找起始花括号
+    start = caption_idx
+    depth = 0
+    while start > 0:
+        if html_text[start] == '}':
+            depth += 1
+        elif html_text[start] == '{':
+            if depth == 0:
+                break
+            depth -= 1
+        start -= 1
+
+    if start <= 0:
+        logger.warning('could not find opening brace')
+        return None
+
+    # 向后查找匹配的结束花括号
+    end = start
+    depth = 0
+    in_string = False
+    escape = False
+    for i in range(start, min(start + 200000, len(html_text))):
+        c = html_text[i]
+        if escape:
+            escape = False
+            continue
+        if c == '\\' and in_string:
+            escape = True
+            continue
+        if c == '"' and not escape:
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if c == '{':
+            depth += 1
+        elif c == '}':
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+
+    if depth != 0:
+        logger.warning('brace matching failed')
+        return None
+
+    blob = html_text[start:end]
+    try:
+        return json.loads(blob)
+    except json.JSONDecodeError as e:
+        logger.warning('JSON parse error: %s', e)
+        return None
+
+
 def query_video_info(session, photo_id):
-    """通过 GraphQL 查询视频详情"""
-    query = '''
-    query visionVideoDetail($photoId: String, $type: String, $page: String, $webPageArea: String) {
-      visionVideoDetail(photoId: $photoId, type: $type, page: $page, webPageArea: $webPageArea) {
-        status
-        photo {
-          id
-          duration
-          caption
-          likeCount
-          viewCount
-          commentCount
-          timestamp
-          animatedCoverUrl
-          photoUrl
-          videoUrl
-          manifest {
-            mediaType
-            businessType
-            version
-            adaptationSet {
-              id
-              representation {
-                name
-                url
-                backupUrl
-                backupUrls
-                height
-                width
-                qualityType
-                qualityLabel
-              }
-            }
-          }
-        }
-      }
-    }
-    '''
-    variables = {'photoId': str(photo_id), 'page': 'detail', 'isLongVideo': False}
-    last_err = None
-    for gql_url in GRAPHQL_URLS:
-        try:
-            resp = session.post(
-                gql_url,
-                json={'operationName': 'visionVideoDetail', 'query': query, 'variables': variables},
-                headers={**HEADERS, 'Content-Type': 'application/json', 'Origin': 'https://www.kuaishou.com'},
-                timeout=TIMEOUT,
-            )
-            if resp.status_code != 200:
-                last_err = f'HTTP {resp.status_code}'
-                continue
-            data = resp.json()
-            vd = (data.get('data') or {}).get('visionVideoDetail') or {}
-            if vd.get('status') != 'success' or not vd.get('photo'):
-                last_err = 'video not found'
-                continue
-            return vd
-        except Exception as e:
-            last_err = str(e)
-    return {'error': last_err or 'query failed'}
+    """通过移动端页面 SSR 数据提取视频详情"""
+    video_url = f'https://www.kuaishou.com/short-video/{photo_id}'
+    logger.info('fetching video page (mobile): %s', video_url)
+
+    try:
+        resp = session.get(video_url, timeout=TIMEOUT)
+    except req.exceptions.RequestException as e:
+        return {'error': f'页面请求失败: {e}'}
+
+    if resp.status_code != 200:
+        return {'error': f'HTTP {resp.status_code}'}
+
+    html_text = resp.text
+
+    # 从 HTML 中提取视频数据
+    data = _extract_video_data_from_html(html_text)
+    if data:
+        return {'photo': data, 'author': {}}
+
+    return {'error': '无法从页面中提取视频数据'}
 
 
 def extract_download_urls(vd):
-    """从 visionVideoDetail 结果中提取可用的下载 URL 列表"""
+    """从解析结果中提取可用的下载 URL 列表"""
     photo = vd.get('photo') or {}
     urls = []
     seen = set()
 
-    vu = photo.get('videoUrl')
-    if vu and vu not in seen:
-        urls.append({'quality': 'direct', 'label': '默认', 'url': vu, 'width': 0, 'height': 0})
-        seen.add(vu)
-
-    manifest = photo.get('manifest') or {}
-    for aset in manifest.get('adaptationSet') or []:
-        for rep in aset.get('representation') or []:
-            u = rep.get('url')
+    # 1. mainMvUrls 中的下载链接
+    main_mv_urls = photo.get('mainMvUrls') or []
+    for i, mv_url in enumerate(main_mv_urls):
+        if isinstance(mv_url, dict):
+            u = mv_url.get('url')
             if u and u not in seen:
                 urls.append({
-                    'quality': rep.get('qualityType') or rep.get('qualityLabel') or 'unknown',
-                    'label': rep.get('qualityLabel') or rep.get('name') or 'unknown',
+                    'quality': f'main_{i}',
+                    'label': f'主链接{i+1}',
                     'url': u,
-                    'width': rep.get('width') or 0,
-                    'height': rep.get('height') or 0,
-                    'backup': rep.get('backupUrls') or [],
+                    'width': mv_url.get('width', 0),
+                    'height': mv_url.get('height', 0),
                 })
                 seen.add(u)
+
+    # 2. manifest 中的 adaptationSet
+    manifest = photo.get('manifest') or {}
+    adaptation_sets = manifest.get('adaptationSet') or []
+
+    for aset in adaptation_sets:
+        if isinstance(aset, dict):
+            representations = aset.get('representation') or []
+            for rep in representations:
+                if isinstance(rep, dict):
+                    u = rep.get('url')
+                    if u and u not in seen:
+                        urls.append({
+                            'quality': rep.get('qualityType') or rep.get('qualityLabel') or 'unknown',
+                            'label': rep.get('qualityLabel') or rep.get('name') or 'unknown',
+                            'url': u,
+                            'width': rep.get('width') or 0,
+                            'height': rep.get('height') or 0,
+                            'backup': rep.get('backupUrls') or [],
+                        })
+                        seen.add(u)
+
     return urls
 
 
@@ -280,7 +311,7 @@ def parse_link(raw):
         'photo_id': None,
     }
 
-    # 分支 1：小程序链接
+    # ===== 分支 1：小程序链接 =====
     if '#小程序://' in raw or '#小程序:／' in raw:
         info['format'] = 'mini_program'
         code = extract_mini_program_code(raw)
@@ -288,16 +319,31 @@ def parse_link(raw):
             return {**info, 'ok': False, 'error': '未提取到小程序链接 code'}
         decoded = decode_base64_link(code)
         info['decoded_url'] = decoded
-        if decoded and ('kuaishou.com' in decoded or 'v.kuaishou.com' in decoded):
-            info['final_url'], info['photo_id'] = resolve_short_link(session, decoded)
-        elif decoded:
-            for pat in PHOTO_ID_PATTERNS:
-                m = pat.search(decoded)
-                if m:
-                    info['photo_id'] = m.group(1)
-                    info['final_url'] = decoded
-                    break
-    # 分支 2：分享文本
+
+        if decoded:
+            if 'photo/' in decoded or 'short-video/' in decoded:
+                for pat in PHOTO_ID_PATTERNS:
+                    m = pat.search(decoded)
+                    if m:
+                        info['photo_id'] = m.group(1)
+                        info['final_url'] = decoded
+                        break
+
+            if not info['photo_id'] and ('kuaishou.com' in decoded or 'v.kuaishou.com' in decoded):
+                info['final_url'], info['photo_id'] = resolve_short_link(session, decoded)
+
+            if not info['photo_id']:
+                for pat in PHOTO_ID_PATTERNS:
+                    m = pat.search(decoded)
+                    if m:
+                        info['photo_id'] = m.group(1)
+                        info['final_url'] = decoded
+                        break
+
+            if not info['photo_id']:
+                info['photo_id'] = code
+                info['decoded_note'] = 'base64解码失败，尝试直接使用code作为photoId'
+    # ===== 分支 2：分享文本 =====
     else:
         info['format'] = 'share_text'
         for pat in PHOTO_ID_PATTERNS:
@@ -310,18 +356,35 @@ def parse_link(raw):
             info['short_url'] = short
             final_url, pid = resolve_short_link(session, short)
             info['final_url'] = final_url
-            if pid and not info['photo_id']:
+            if pid:
                 info['photo_id'] = pid
 
     if not info['photo_id']:
         return {**info, 'ok': False, 'error': '未能解析出 photoId，请确认链接格式正确'}
 
+    # 查询视频详情（移动端 SSR 提取）
     vd = query_video_info(session, info['photo_id'])
+
     if 'error' in vd:
         return {**info, 'ok': False, 'error': f'视频详情查询失败：{vd["error"]}'}
 
     photo = vd.get('photo') or {}
+    author = vd.get('author') or {}
     downloads = extract_download_urls(vd)
+
+    # 提取封面 URL
+    cover_url = None
+    cover_urls = photo.get('coverUrls') or []
+    if cover_urls and isinstance(cover_urls[0], dict):
+        cover_url = cover_urls[0].get('url')
+
+    # 确保至少有一个下载链接
+    if not downloads:
+        return {
+            **info,
+            'ok': False,
+            'error': '未能提取到视频下载链接，页面结构可能已变化',
+        }
 
     return {
         'ok': True,
@@ -335,7 +398,9 @@ def parse_link(raw):
         'view_count': photo.get('viewCount'),
         'comment_count': photo.get('commentCount'),
         'timestamp': photo.get('timestamp'),
-        'cover_url': photo.get('animatedCoverUrl') or photo.get('photoUrl'),
+        'cover_url': cover_url,
+        'author_name': author.get('name'),
+        'author_avatar': author.get('headerUrl'),
         'downloads': downloads,
     }
 
@@ -351,7 +416,6 @@ def api_parse():
     if request.method == 'OPTIONS':
         return jsonify({}), 204
 
-    # 频率限制
     client_ip = request.headers.get('X-Forwarded-For', request.remote_addr) or 'unknown'
     if not rate_limiter.is_allowed(client_ip):
         return jsonify({'ok': False, 'error': '请求过于频繁，请稍后再试'}), 429
