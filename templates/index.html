@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1a1a2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>快手视频解析 - 在线工具</title>
+<link rel="manifest" href="/static/manifest.json">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    min-height: 100vh;
+    color: #e8e8e8;
+    padding: 20px 16px 40px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .container { max-width: 860px; margin: 0 auto; }
+
+  /* Header */
+  header {
+    text-align: center;
+    margin-bottom: 24px;
+    padding: 24px 20px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    backdrop-filter: blur(10px);
+  }
+  .logo {
+    display: inline-block;
+    width: 52px; height: 52px;
+    background: linear-gradient(135deg, #ff4757, #ff6b81);
+    border-radius: 14px;
+    line-height: 52px;
+    font-size: 28px;
+    margin-bottom: 10px;
+    box-shadow: 0 8px 24px rgba(255,71,87,0.35);
+  }
+  h1 {
+    font-size: 22px;
+    font-weight: 700;
+    background: linear-gradient(90deg, #fff, #b8c5ff);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 6px;
+  }
+  .subtitle { color: #8892b0; font-size: 12px; }
+
+  /* Card */
+  .card {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 16px;
+    backdrop-filter: blur(10px);
+  }
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #b8c5ff;
+    margin-bottom: 12px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card-title::before {
+    content: '';
+    width: 4px; height: 16px;
+    background: linear-gradient(180deg, #ff4757, #ff6b81);
+    border-radius: 2px;
+  }
+
+  /* Textarea */
+  textarea {
+    width: 100%;
+    min-height: 100px;
+    padding: 14px 16px;
+    background: rgba(0,0,0,0.25);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 10px;
+    color: #f1f1f1;
+    font-size: 14px;
+    line-height: 1.6;
+    resize: vertical;
+    font-family: inherit;
+    transition: border 0.2s, box-shadow 0.2s;
+  }
+  textarea:focus {
+    outline: none;
+    border-color: #ff4757;
+    box-shadow: 0 0 0 3px rgba(255,71,87,0.15);
+  }
+  textarea::placeholder { color: #5a6478; }
+
+  /* Buttons */
+  .btn-row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  button {
+    padding: 12px 24px;
+    border: none;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
+    font-family: inherit;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #ff4757, #ff6b81);
+    color: white;
+    flex: 1;
+    min-width: 140px;
+    box-shadow: 0 6px 20px rgba(255,71,87,0.3);
+    min-height: 46px;
+  }
+  .btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(255,71,87,0.4); }
+  .btn-primary:active:not(:disabled) { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-secondary {
+    background: rgba(255,255,255,0.08);
+    color: #cbd5ff;
+    border: 1px solid rgba(255,255,255,0.1);
+    min-height: 46px;
+  }
+  .btn-secondary:hover { background: rgba(255,255,255,0.12); }
+  .btn-copy-all {
+    background: linear-gradient(135deg, #2ed573, #7bed9a);
+    color: white;
+    box-shadow: 0 4px 14px rgba(46,213,115,0.3);
+    min-height: 44px;
+  }
+  .btn-copy-all:hover { transform: translateY(-1px); }
+
+  /* Format tips */
+  .formats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .format-tip {
+    background: rgba(0,0,0,0.2);
+    border: 1px dashed rgba(255,255,255,0.12);
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 11px;
+    color: #8892b0;
+    line-height: 1.6;
+  }
+  .format-tip strong { color: #b8c5ff; display: block; margin-bottom: 4px; font-size: 11px; }
+
+  /* Loader */
+  .loader {
+    display: none;
+    text-align: center;
+    padding: 24px;
+    color: #8892b0;
+  }
+  .loader.active { display: block; }
+  .spinner {
+    width: 36px; height: 36px;
+    margin: 0 auto 12px;
+    border: 3px solid rgba(255,71,87,0.15);
+    border-top-color: #ff4757;
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Error */
+  .error-box {
+    display: none;
+    background: rgba(255,71,87,0.08);
+    border: 1px solid rgba(255,71,87,0.3);
+    border-radius: 10px;
+    padding: 14px 16px;
+    color: #ffb3bc;
+    font-size: 14px;
+    margin-top: 14px;
+  }
+  .error-box.active { display: block; }
+  .error-box strong { color: #ff4757; margin-right: 8px; }
+
+  /* Result */
+  .result { display: none; margin-top: 16px; }
+  .result.active { display: block; }
+
+  .video-card {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 16px;
+    padding: 16px;
+    background: rgba(0,0,0,0.22);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    margin-bottom: 14px;
+  }
+  .cover {
+    position: relative;
+    aspect-ratio: 3/4;
+    background: #0a0a15;
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .cover img { width: 100%; height: 100%; object-fit: cover; }
+  .cover .placeholder { color: #5a6478; font-size: 40px; }
+  .cover .play-icon {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px; height: 44px;
+    background: rgba(0,0,0,0.6);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .cover:hover .play-icon { opacity: 1; }
+  .duration-tag {
+    position: absolute;
+    bottom: 8px; right: 8px;
+    background: rgba(0,0,0,0.75);
+    color: white;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+  }
+
+  .meta h3 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    line-height: 1.5;
+    margin-bottom: 10px;
+    max-height: 62px;
+    overflow: hidden;
+  }
+  .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+  .stat {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 12px; color: #8892b0;
+  }
+  .stat-icon { font-size: 13px; }
+
+  .info-row {
+    font-size: 12px;
+    color: #8892b0;
+    padding: 6px 0;
+    border-top: 1px dashed rgba(255,255,255,0.08);
+    word-break: break-all;
+  }
+  .info-row span { color: #b8c5ff; margin-right: 6px; }
+
+  /* Download section */
+  .download-section { margin-top: 4px; }
+  .download-section h4 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #b8c5ff;
+    margin-bottom: 12px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .download-list { display: flex; flex-direction: column; gap: 8px; }
+  .download-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 10px;
+    transition: background 0.2s, border 0.2s;
+  }
+  .download-item:hover {
+    background: rgba(255,71,87,0.05);
+    border-color: rgba(255,71,87,0.25);
+  }
+  .quality-info { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+  .quality-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .quality-detail { font-size: 11px; color: #8892b0; }
+  .download-btn {
+    padding: 8px 16px;
+    background: linear-gradient(135deg, #ff4757, #ff6b81);
+    color: white;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform 0.15s;
+  }
+  .download-btn:hover { transform: translateY(-1px); }
+  .copy-btn {
+    padding: 8px 12px;
+    background: rgba(255,255,255,0.08);
+    color: #cbd5ff;
+    border-radius: 7px;
+    font-size: 12px;
+    border: 1px solid rgba(255,255,255,0.1);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .copy-btn:hover { background: rgba(255,255,255,0.14); }
+
+  /* History */
+  .history-section { margin-top: 20px; }
+  .history-section h4 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #b8c5ff;
+    margin-bottom: 10px;
+  }
+  .history-list { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; }
+  .history-item {
+    padding: 10px 12px;
+    background: rgba(0,0,0,0.2);
+    border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 8px;
+    font-size: 12px;
+    color: #8892b0;
+    cursor: pointer;
+    transition: background 0.2s;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .history-item:hover { background: rgba(255,255,255,0.05); color: #cbd5ff; }
+  .history-empty { text-align: center; padding: 20px; color: #5a6478; font-size: 13px; }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    padding: 20px;
+    color: #5a6478;
+    font-size: 11px;
+  }
+
+  /* Toast notification */
+  .toast {
+    position: fixed;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(46, 213, 115, 0.95);
+    color: white;
+    padding: 10px 24px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity 0.3s, transform 0.3s;
+    z-index: 1000;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Video preview modal */
+  .video-modal {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.85);
+    z-index: 999;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .video-modal.active { display: flex; }
+  .video-modal video {
+    max-width: 100%;
+    max-height: 80vh;
+    border-radius: 12px;
+  }
+  .video-modal .close-modal {
+    position: absolute;
+    top: 20px; right: 20px;
+    width: 40px; height: 40px;
+    background: rgba(255,255,255,0.15);
+    border: none;
+    border-radius: 50%;
+    color: white;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Mobile responsive */
+  @media (max-width: 640px) {
+    body { padding: 16px 12px 40px; }
+    .video-card { grid-template-columns: 1fr; }
+    .cover { max-width: 180px; margin: 0 auto; }
+    .formats { grid-template-columns: 1fr; }
+    h1 { font-size: 19px; }
+    .card { padding: 16px; }
+    .download-item { flex-wrap: wrap; }
+    .download-item .copy-btn, .download-item .download-btn {
+      flex: 1;
+      text-align: center;
+      min-height: 40px;
+      display: flex; align-items: center; justify-content: center;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="logo">快</div>
+    <h1>快手视频解析 - 在线工具</h1>
+    <div class="subtitle">支持分享文本 · 小程序链接 · 自动解析视频下载地址</div>
+  </header>
+
+  <div class="card">
+    <div class="card-title">粘贴链接</div>
+    <textarea id="input" placeholder="请把快手分享文本或小程序链接粘贴到这里，支持任意一种格式..."></textarea>
+    <div class="btn-row">
+      <button class="btn-primary" id="parseBtn" onclick="doParse()">🔍 开始解析</button>
+      <button class="btn-secondary" onclick="document.getElementById('input').value=''">清空</button>
+      <button class="btn-secondary" onclick="pasteFromClipboard()">📋 粘贴</button>
+    </div>
+    <div class="formats">
+      <div class="format-tip">
+        <strong>格式一：分享文本</strong>
+        （主播心选）陕北红枣酥油饼... 复制粘贴... 回到快🏃‍♂️手... 垂直七漓宽松...
+      </div>
+      <div class="format-tip">
+        <strong>格式二：小程序链接</strong>
+        #小程序://快手短视频/WJY05tf3ruW0jii
+      </div>
+    </div>
+  </div>
+
+  <div class="loader" id="loader">
+    <div class="spinner"></div>
+    <div>正在解析链接，请稍候...</div>
+  </div>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <div class="result" id="result">
+    <div class="card">
+      <div class="card-title">视频信息</div>
+      <div class="video-card">
+        <div class="cover" id="coverBox" onclick="previewVideo()">
+          <span class="placeholder">🎬</span>
+          <div class="play-icon">▶</div>
+          <div class="duration-tag" id="durationTag" style="display:none"></div>
+        </div>
+        <div class="meta">
+          <h3 id="captionText">-</h3>
+          <div class="stats">
+            <div class="stat"><span class="stat-icon">❤️</span><span id="likeText">-</span></div>
+            <div class="stat"><span class="stat-icon">▶️</span><span id="viewText">-</span></div>
+            <div class="stat"><span class="stat-icon">💬</span><span id="commentText">-</span></div>
+          </div>
+          <div class="info-row"><span>photoId：</span><span id="photoIdText">-</span></div>
+          <div class="info-row"><span>链接格式：</span><span id="formatText">-</span></div>
+          <div class="info-row"><span>最终地址：</span><span id="finalUrlText" style="word-break:break-all">-</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="download-section">
+        <h4>📥 下载链接</h4>
+        <div class="btn-row" style="margin-bottom:12px">
+          <button class="btn-copy-all" id="copyAllBtn" onclick="copyAllUrls()">📋 一键复制所有下载链接</button>
+        </div>
+        <div class="download-list" id="downloadList"></div>
+      </div>
+    </div>
+
+    <div class="card history-section">
+      <h4>📝 解析历史</h4>
+      <div class="history-list" id="historyList">
+        <div class="history-empty">暂无历史记录</div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    快手视频解析在线工具 <span id="versionText">v2.0</span> · 仅限个人学习使用
+    <br>添加到主屏幕可获得更好的使用体验
+  </footer>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Video preview modal -->
+<div class="video-modal" id="videoModal" onclick="closeVideoModal(event)">
+  <button class="close-modal" onclick="closeVideoModal()">✕</button>
+  <video id="videoPlayer" controls playsinline></video>
+</div>
+
+<script>
+const STORAGE_KEY = 'kuaishou_parser_history';
+let history = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+let currentVideoUrl = null;
+
+// ===== Toast =====
+function showToast(msg, duration) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), duration || 2000);
+}
+
+// ===== Formatters =====
+function fmtCount(n) {
+  if (n == null) return '-';
+  if (n >= 10000) return (n/10000).toFixed(1) + '万';
+  return n.toLocaleString();
+}
+function fmtDuration(ms) {
+  if (!ms) return '';
+  const s = Math.floor(ms/1000);
+  const m = Math.floor(s/60);
+  const r = s%60;
+  return (m<10?'0'+m:m) + ':' + (r<10?'0'+r:r);
+}
+function fmtQuality(item) {
+  const parts = [];
+  if (item.label) parts.push(item.label);
+  if (item.quality && item.quality !== item.label) parts.push(item.quality);
+  if (item.width && item.height) parts.push(`${item.width}×${item.height}`);
+  return parts.join(' · ') || '未知';
+}
+function escapeHtml(s) {
+  if (!s) return '';
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// ===== Clipboard =====
+async function pasteFromClipboard() {
+  try {
+    const text = await navigator.clipboard.readText();
+    document.getElementById('input').value = text;
+    showToast('已粘贴');
+  } catch (e) {
+    showToast('无法读取剪贴板，请手动粘贴');
+  }
+}
+
+// ===== Error =====
+function showError(msg) {
+  const el = document.getElementById('errorBox');
+  el.innerHTML = '<strong>⚠️ 解析失败</strong>' + escapeHtml(msg);
+  el.classList.add('active');
+}
+function hideError() { document.getElementById('errorBox').classList.remove('active'); }
+
+// ===== History =====
+function renderHistory() {
+  const list = document.getElementById('historyList');
+  if (!history.length) {
+    list.innerHTML = '<div class="history-empty">暂无历史记录</div>';
+    return;
+  }
+  list.innerHTML = history.slice(0, 20).map((h, i) =>
+    `<div class="history-item" onclick="loadHistory(${i})" title="${escapeHtml(h.caption || h.input)}">${escapeHtml(h.caption || h.input.substring(0, 50))}</div>`
+  ).join('');
+}
+function loadHistory(i) {
+  const h = history[i];
+  if (h && h.input) document.getElementById('input').value = h.input;
+}
+
+// ===== Parse =====
+async function doParse() {
+  const input = document.getElementById('input').value.trim();
+  if (!input) { showError('请先粘贴链接或分享文本'); return; }
+
+  const btn = document.getElementById('parseBtn');
+  const loader = document.getElementById('loader');
+  const result = document.getElementById('result');
+  btn.disabled = true; btn.textContent = '解析中...';
+  loader.classList.add('active');
+  result.classList.remove('active');
+  hideError();
+
+  try {
+    const resp = await fetch('/api/parse', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({link: input})
+    });
+    const data = await resp.json();
+    loader.classList.remove('active');
+    if (!data.ok) {
+      showError(data.error || '未知错误');
+      return;
+    }
+    renderResult(data, input);
+    history.unshift({ input: input, caption: data.caption, photo_id: data.photo_id, time: Date.now() });
+    history = history.slice(0, 30);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    renderHistory();
+  } catch (e) {
+    loader.classList.remove('active');
+    showError('网络错误：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '🔍 开始解析';
+  }
+}
+
+// ===== Render Result =====
+function renderResult(data, input) {
+  const result = document.getElementById('result');
+  const cover = document.getElementById('coverBox');
+  const dur = document.getElementById('durationTag');
+
+  // 封面
+  if (data.cover_url) {
+    cover.innerHTML = `<img src="${escapeHtml(data.cover_url)}" alt="cover" onerror="this.parentElement.innerHTML='<span class=placeholder>🎬</span><div class=play-icon>▶</div>'">
+      <div class="play-icon">▶</div>`;
+    if (data.duration_ms) {
+      const tag = document.createElement('div');
+      tag.className = 'duration-tag';
+      tag.textContent = fmtDuration(data.duration_ms);
+      cover.appendChild(tag);
+    }
+  }
+  // 保存视频URL用于预览
+  currentVideoUrl = (data.downloads && data.downloads.length > 0) ? data.downloads[0].url : null;
+
+  document.getElementById('captionText').textContent = data.caption || '(无标题)';
+  document.getElementById('likeText').textContent = fmtCount(data.like_count);
+  document.getElementById('viewText').textContent = fmtCount(data.view_count);
+  document.getElementById('commentText').textContent = fmtCount(data.comment_count);
+  document.getElementById('photoIdText').textContent = data.photo_id || '-';
+  document.getElementById('formatText').textContent =
+    data.format === 'mini_program' ? '小程序链接' : data.format === 'share_text' ? '分享文本' : '-';
+  document.getElementById('finalUrlText').textContent = data.final_url || '-';
+
+  // 下载列表
+  const list = document.getElementById('downloadList');
+  if (!data.downloads || !data.downloads.length) {
+    list.innerHTML = '<div style="color:#8892b0;padding:10px">未提取到下载链接（可能视频已下架或接口受限）</div>';
+    document.getElementById('copyAllBtn').style.display = 'none';
+  } else {
+    document.getElementById('copyAllBtn').style.display = '';
+    list.innerHTML = data.downloads.map((d, i) => `
+      <div class="download-item">
+        <div class="quality-info">
+          <div class="quality-label">${escapeHtml(d.label || 'default')}</div>
+          <div class="quality-detail">${escapeHtml(fmtQuality(d))}</div>
+        </div>
+        <button class="copy-btn" onclick="copyUrl(${i})">📋 复制</button>
+        <a class="download-btn" href="${escapeHtml(d.url)}" target="_blank" rel="noopener">📥 下载</a>
+      </div>
+    `).join('');
+    window._currentDownloads = data.downloads;
+  }
+  result.classList.add('active');
+  result.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+// ===== Copy functions =====
+function copyUrl(i) {
+  const url = window._currentDownloads[i]?.url;
+  if (!url) return;
+  navigator.clipboard.writeText(url).then(() => {
+    showToast('链接已复制');
+  }).catch(() => {
+    prompt('请手动复制：', url);
+  });
+}
+
+function copyAllUrls() {
+  if (!window._currentDownloads || !window._currentDownloads.length) return;
+  const allUrls = window._currentDownloads.map((d, i) => {
+    return `[${d.label || 'default'}] ${d.url}`;
+  }).join('\n');
+  navigator.clipboard.writeText(allUrls).then(() => {
+    showToast('所有链接已复制');
+  }).catch(() => {
+    prompt('请手动复制所有链接：', allUrls);
+  });
+}
+
+// ===== Video preview =====
+function previewVideo() {
+  if (!currentVideoUrl) return;
+  const modal = document.getElementById('videoModal');
+  const player = document.getElementById('videoPlayer');
+  player.src = currentVideoUrl;
+  modal.classList.add('active');
+  player.play().catch(() => {});
+}
+
+function closeVideoModal(e) {
+  if (e && e.target && e.target !== e.currentTarget && !e.target.classList.contains('close-modal')) return;
+  const modal = document.getElementById('videoModal');
+  const player = document.getElementById('videoPlayer');
+  player.pause();
+  player.src = '';
+  modal.classList.remove('active');
+}
+
+// ===== Keyboard shortcut =====
+document.getElementById('input').addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') doParse();
+});
+
+// ===== Init =====
+renderHistory();
+
+// Load version
+fetch('/api/version').then(r => r.json()).then(d => {
+  document.getElementById('versionText').textContent = 'v' + d.version;
+}).catch(() => {});
+
+// ===== PWA Service Worker =====
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/static/sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
